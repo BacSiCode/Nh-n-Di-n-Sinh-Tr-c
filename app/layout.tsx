@@ -1,14 +1,14 @@
 import type React from "react"
 import type { Metadata } from "next"
 import { Geist, Geist_Mono } from "next/font/google"
-import { Analytics } from "@vercel/analytics/next"
+
 import "./globals.css"
 
 const _geist = Geist({ subsets: ["latin"] })
 const _geistMono = Geist_Mono({ subsets: ["latin"] })
 
 export const metadata: Metadata = {
-  title: "Phân tích Sinh trắc học - Ảnh hưởng Yếu tố Môi trường",
+  title: "Sinh trắc học - Ảnh hưởng Yếu tố Môi trường",
   description:
     "Ứng dụng nhận diện khuôn mặt thực tế và phân tích tác động của ánh sáng, nhiệt độ, độ ẩm, tiếng ồn lên độ chính xác của các hệ thống sinh trắc học (khuôn mặt, vân tay, mống mắt)",
   generator: "v0.app",
@@ -40,7 +40,7 @@ export default function RootLayout({
     <html lang="vi">
       <body className={`font-sans antialiased`}>
         {children}
-        <Analytics />
+       
       </body>
     </html>
   )
