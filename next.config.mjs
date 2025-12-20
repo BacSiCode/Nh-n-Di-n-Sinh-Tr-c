@@ -1,12 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  typescript: {
-    ignoreBuildErrors: true,
-  },
-  images: {
-    unoptimized: true,
-  },
- 
-}
+  reactStrictMode: false, // <-- QUAN TRỌNG: Đặt là false để AI không bị load 2 lần
+};
 
-export default nextConfig
+export default nextConfig;

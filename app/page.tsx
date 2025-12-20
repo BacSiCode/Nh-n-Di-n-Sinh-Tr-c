@@ -1,415 +1,868 @@
 "use client"
 
-import { useRef, useState, useEffect } from "react"
+import { useEffect, useRef, useState } from "react"
+import Script from "next/script"
 import * as faceapi from "@vladmandic/face-api"
-import { Video, Activity, Sun, Mic, Zap, Play, Square, Settings, AlertTriangle, ShieldCheck, ScanFace } from "lucide-react"
+import { Card } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
 
-// --- TYPES ---
-interface EnvironmentalFactors {
-  brightness: number
-  contrast: number
-  noise: number
-  temperature: number
-  humidity: number
+declare global {
+  interface Window {
+    cv: any
+  }
 }
 
-export default function BiometricApp() {
-  // --- REFS ---
+type Status = "IDLE" | "RUNNING" | "REAL" | "FAKE"
+type Phase = "LOAD_CV" | "POSITION" | "CALIBRATING" | "LIVENESS"
+type Challenge = "MOUTH" | "TURN_LEFT" | "TURN_RIGHT"
+
+function dist(a: any, b: any) {
+  return Math.hypot(a.x - b.x, a.y - b.y)
+}
+
+function mean(arr: number[]) {
+  if (!arr.length) return 0
+  return arr.reduce((s, v) => s + v, 0) / arr.length
+}
+
+function std(arr: number[]) {
+  if (arr.length < 2) return 0
+  const m = mean(arr)
+  const v = arr.reduce((s, x) => s + (x - m) * (x - m), 0) / (arr.length - 1)
+  return Math.sqrt(v)
+}
+
+function clamp(v: number, lo: number, hi: number) {
+  return Math.max(lo, Math.min(hi, v))
+}
+
+function pickChallenge() {
+  const all: Challenge[] = ["MOUTH", "TURN_LEFT", "TURN_RIGHT"]
+  return all[Math.floor(Math.random() * all.length)]
+}
+
+function challengeText(c: Challenge) {
+  if (c === "MOUTH") return "Thử thách: Đổi khẩu hình miệng (mở rồi đóng)"
+  if (c === "TURN_LEFT") return "Thử thách: Quay đầu sang trái"
+  return "Thử thách: Quay đầu sang phải"
+}
+
+function computeEAR(eye: any[]) {
+  const A = dist(eye[1], eye[5])
+  const B = dist(eye[2], eye[4])
+  const C = dist(eye[0], eye[3])
+  return (A + B) / (2 * C)
+}
+
+function computeMAR(mouth: any[]) {
+  return (
+    dist(mouth[13], mouth[19]) +
+    dist(mouth[14], mouth[18]) +
+    dist(mouth[15], mouth[17])
+  ) / (3 * dist(mouth[12], mouth[16]))
+}
+
+function approxYaw(noseTip: any, leftEye: any[], rightEye: any[]) {
+  const lc = { x: (leftEye[0].x + leftEye[3].x) / 2, y: (leftEye[0].y + leftEye[3].y) / 2 }
+  const rc = { x: (rightEye[0].x + rightEye[3].x) / 2, y: (rightEye[0].y + rightEye[3].y) / 2 }
+  const mid = { x: (lc.x + rc.x) / 2, y: (lc.y + rc.y) / 2 }
+  const eyeD = Math.max(1e-6, dist(lc, rc))
+  return clamp((noseTip.x - mid.x) / eyeD, -1, 1)
+}
+
+
+function analyzeSpoofingOpenCV(cv: any, ctx: CanvasRenderingContext2D, box: any) {
+  try {
+    if (!cv || !cv.Mat) return 0
+
+    const imgData = ctx.getImageData(box.x, box.y, box.width, box.height)
+    const src = cv.matFromImageData(imgData)
+
+    const rgb = new cv.Mat()
+    const hsv = new cv.Mat()
+    cv.cvtColor(src, rgb, cv.COLOR_RGBA2RGB)
+    cv.cvtColor(rgb, hsv, cv.COLOR_RGB2HSV)
+
+    const channels = new cv.MatVector()
+    cv.split(hsv, channels)
+    const h = channels.get(0)
+    const s = channels.get(1)
+    const v = channels.get(2)
+
+    let fakeScore = 0
+
+    // A. Brightness bất thường (màn hình thường sáng đều)
+    const meanV = cv.mean(v)[0]
+    if (meanV > 190) fakeScore += 0.35
+
+    // B. Glare / cháy sáng
+    const maskGlare = new cv.Mat()
+    cv.threshold(v, maskGlare, 245, 255, cv.THRESH_BINARY)
+    const glareRatio = cv.countNonZero(maskGlare) / (box.width * box.height)
+    if (glareRatio > 0.005) fakeScore += 0.45
+
+    // C. Laplacian variance (mất chi tiết tần số cao)
+    const gray = new cv.Mat()
+    cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY)
+    const lap = new cv.Mat()
+    cv.Laplacian(gray, lap, cv.CV_64F)
+
+    const meanMat = new cv.Mat()
+    const stdMat = new cv.Mat()
+    cv.meanStdDev(lap, meanMat, stdMat)
+    const lapVar = Math.pow(stdMat.data64F[0], 2)
+    if (lapVar < 70) fakeScore += 0.20
+
+    // D. Gray std quá thấp (ảnh phẳng/đều)
+    const meanGray = new cv.Mat()
+    const stdGray = new cv.Mat()
+    cv.meanStdDev(gray, meanGray, stdGray)
+    const gStd = stdGray.data64F[0]
+    if (gStd < 35) fakeScore += 0.10
+
+    // E. Saturation bất thường (màn hình/ảnh in có xu hướng bão hoà khác)
+    const meanS = cv.mean(s)[0]
+    if (meanS > 110 && meanV > 170) fakeScore += 0.10
+
+    // Cleanup
+    src.delete()
+    rgb.delete()
+    hsv.delete()
+    channels.delete()
+    h.delete()
+    s.delete()
+    v.delete()
+    maskGlare.delete()
+    gray.delete()
+    lap.delete()
+    meanMat.delete()
+    stdMat.delete()
+    meanGray.delete()
+    stdGray.delete()
+
+    return Math.min(1, fakeScore)
+  } catch {
+    return 0
+  }
+}
+
+export default function Page() {
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const streamRef = useRef<MediaStream | null>(null)
-  const audioContextRef = useRef<AudioContext | null>(null)
-  const analyserRef = useRef<AnalyserNode | null>(null)
-  // FIX: Dùng any để tránh lỗi Uint8Array strict mode
-  const dataArrayRef = useRef<any>(null)
-  
-  // Ref cho luồng xử lý
-  const detectionsRef = useRef<any[]>([]) 
-  const isRunningRef = useRef(false)
+  const running = useRef(false)
+  const cvRef = useRef<any>(null)
 
-  // --- STATE ---
-  const [isSystemReady, setIsSystemReady] = useState(false) 
-  const [isRunning, setIsRunning] = useState(false)
-  const [statusText, setStatusText] = useState("Đang khởi tạo dịch vụ...")
-  const [obstructionWarn, setObstructionWarn] = useState(false) // Cảnh báo vật cản
-  
-  const [metrics, setMetrics] = useState({ faceCount: 0, confidence: 0, processingTime: 0 })
-  const [factors, setFactors] = useState<EnvironmentalFactors>({
-    brightness: 0, contrast: 0, noise: 0, temperature: 0, humidity: 0
+  // Spoof smoothing + hysteresis
+  const spoofEma = useRef(0)
+  const spoofHighFrames = useRef(0)
+
+  // Motion hint smoothing (để mượt)
+  const motionEyeEma = useRef(0)
+  const motionMouthEma = useRef(0)
+  const motionLabel = useRef("")
+  const motionLastActiveAt = useRef<number | null>(null)
+
+  // Blink robust state
+  const blinkClosedFrames = useRef(0)
+  const blinkDetectedAt = useRef<number | null>(null)
+
+  const [loadStatus, setLoadStatus] = useState({
+    faceApi: false,
+    openCv: false,
+    error: "",
   })
-  const [faceAccuracy, setFaceAccuracy] = useState<number>(0)
 
-  // --- 1. KHỞI ĐỘNG MODULE ---
+  const [status, setStatus] = useState<Status>("IDLE")
+  const [phase, setPhase] = useState<Phase>("LOAD_CV")
+  const [message, setMessage] = useState("Đang khởi tạo...")
+
+  const [ear, setEar] = useState(0)
+  const [mar, setMar] = useState(0)
+  const [spoofScore, setSpoofScore] = useState(0)
+  const [moveNote, setMoveNote] = useState("")
+
+  const lastMsg = useRef("")
+  const setMessageSafe = (msg: string) => {
+    if (lastMsg.current !== msg) {
+      lastMsg.current = msg
+      setMessage(msg)
+    }
+  }
+
+  const lastMoveMsg = useRef("")
+  const setMoveNoteSafe = (msg: string) => {
+    if (lastMoveMsg.current !== msg) {
+      lastMoveMsg.current = msg
+      setMoveNote(msg)
+    }
+  }
+
+  const lastProcess = useRef(0)
+  const faceInsideSince = useRef<number | null>(null)
+  const faceLostSince = useRef<number | null>(null)
+  const outOfGuideSince = useRef<number | null>(null)
+  const calStartedAt = useRef<number | null>(null)
+  const challengeLocked = useRef(false)
+  const fastSpoofFrames = useRef(0)
+  const stillFaceSince = useRef<number | null>(null)
+  const lastCenter = useRef<{ x: number; y: number } | null>(null)
+  const lastLandmarks = useRef<{ x: number; y: number }[] | null>(null)
+  const relMotionEma = useRef(0)
+  const positionSince = useRef<number | null>(null)
+  const mouthOpenFrames = useRef(0)
+  const mouthCloseFrames = useRef(0)
+
+
+
+  const calEar = useRef<number[]>([])
+  const calMar = useRef<number[]>([])
+  const earMean = useRef(0)
+  const earStd = useRef(0)
+  const marMean = useRef(0)
+  const marStd = useRef(0)
+
+  // Hist windows
+  const marHist = useRef<number[]>([])
+  const earHist = useRef<number[]>([])
+  const centerHist = useRef<any[]>([])
+  const yawHist = useRef<number[]>([])
+
+  const lastLiveActionAt = useRef<number | null>(null)
+
+  // Precheck: blink OR mouth-open-close để bắt đầu
+  const precheckDone = useRef(false)
+  const preEarWin = useRef<number[]>([])
+  const preMarWin = useRef<number[]>([])
+  const preBlinkClosed = useRef(false)
+  const preMouthOpen = useRef(false)
+
+  const challenge = useRef<Challenge>("MOUTH")
+  const challengeSince = useRef<number | null>(null)
+
+  // Replay/static suspicion
+  const staticSince = useRef<number | null>(null)
+
   useEffect(() => {
     const initSystem = async () => {
       try {
-        const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/'
-        await faceapi.nets.tinyFaceDetector.load(MODEL_URL)
-        setIsSystemReady(true)
-        setStatusText("Module nhận diện sẵn sàng")
-      } catch (error) {
-        console.error("Core Error:", error)
-        setStatusText("Lỗi kết nối máy chủ nhận diện")
+        const modelPath = "/models"
+        await faceapi.nets.tinyFaceDetector.loadFromUri(modelPath)
+        await faceapi.nets.faceLandmark68Net.loadFromUri(modelPath)
+        setLoadStatus((prev) => ({ ...prev, faceApi: true }))
+
+        const checkCv = setInterval(() => {
+          if (window.cv && window.cv.Mat) {
+            cvRef.current = window.cv
+            setLoadStatus((prev) => ({ ...prev, openCv: true }))
+            clearInterval(checkCv)
+          }
+        }, 500)
+      } catch {
+        setLoadStatus((prev) => ({
+          ...prev,
+          error: "LỖI: Không tìm thấy file trong public/models. Hãy kiểm tra lại tên file.",
+        }))
       }
     }
     initSystem()
   }, [])
 
-  // --- 2. LOGIC PHÂN TÍCH ---
-  const getNoiseLevel = (): number => {
-    if (!analyserRef.current || !dataArrayRef.current) return 0
-    analyserRef.current.getByteFrequencyData(dataArrayRef.current)
-    let sum = 0
-    const length = dataArrayRef.current.length
-    for (let i = 0; i < length; i++) { sum += dataArrayRef.current[i] }
-    return Math.min(100, (sum / length / 128) * 100)
+  useEffect(() => {
+    if (loadStatus.faceApi && loadStatus.openCv) {
+      setPhase("POSITION")
+      setMessageSafe("Hệ thống sẵn sàng. Nhấn Bắt đầu.")
+    }
+  }, [loadStatus.faceApi, loadStatus.openCv])
+
+  const stop = () => {
+    running.current = false
+    setStatus("IDLE")
+    setPhase("POSITION")
+    setMessageSafe("Đã dừng")
+    setMoveNote("")
+    const s = videoRef.current?.srcObject as MediaStream
+    s?.getTracks().forEach((t) => t.stop())
   }
 
-  const analyzeFrame = (ctx: CanvasRenderingContext2D, width: number, height: number) => {
+  const end = (finalStatus: Status, msg: string) => {
+    running.current = false
+    setStatus(finalStatus)
+    setMessageSafe(msg)
+    const s = videoRef.current?.srcObject as MediaStream
+    s?.getTracks().forEach((t) => t.stop())
+  }
+
+  const start = async () => {
+    if (!loadStatus.faceApi || !loadStatus.openCv) return
     try {
-      const imageData = ctx.getImageData(0, 0, width, height)
-      const data = imageData.data
-      let sumBrightness = 0, sumSquares = 0
-      const sampleSize = 100 
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
+      })
 
-      for (let i = 0; i < data.length; i += 4 * sampleSize) {
-        const val = (data[i] * 0.299 + data[i+1] * 0.587 + data[i+2] * 0.114)
-        sumBrightness += val
-        sumSquares += val * val
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream
+        await videoRef.current.play()
       }
-      
-      const pixelCount = data.length / (4 * sampleSize)
-      const mean = sumBrightness / pixelCount || 0
-      const stdDev = Math.sqrt(Math.max(0, (sumSquares / pixelCount) - (mean * mean)))
-      
-      return { 
-        brightness: Math.min(100, (mean / 255) * 100),
-        contrast: Math.min(100, (stdDev / 80) * 100)
-      }
-    } catch (e) { return { brightness: 0, contrast: 0 } }
+
+      running.current = true
+      setStatus("RUNNING")
+      setPhase("POSITION")
+      setMessageSafe("Đưa khuôn mặt vào khung")
+
+      setEar(0)
+      setMar(0)
+      setSpoofScore(0)
+      setMoveNote("")
+
+      spoofEma.current = 0
+      spoofHighFrames.current = 0
+
+      motionEyeEma.current = 0
+      motionMouthEma.current = 0
+      motionLabel.current = ""
+      motionLastActiveAt.current = null
+
+      blinkClosedFrames.current = 0
+      blinkDetectedAt.current = null
+
+      faceInsideSince.current = null
+      faceLostSince.current = null
+      lastLiveActionAt.current = null
+
+      outOfGuideSince.current = null
+      calStartedAt.current = null
+      challengeLocked.current = false
+      fastSpoofFrames.current = 0
+
+      stillFaceSince.current = null
+      lastCenter.current = null
+      lastLandmarks.current = null
+      relMotionEma.current = 0
+      positionSince.current = null
+      mouthOpenFrames.current = 0
+      mouthCloseFrames.current = 0
+
+      calEar.current = []
+      calMar.current = []
+      earMean.current = 0
+      earStd.current = 0
+      marMean.current = 0
+      marStd.current = 0
+
+      marHist.current = []
+      earHist.current = []
+      centerHist.current = []
+      yawHist.current = []
+
+      precheckDone.current = false
+      preEarWin.current = []
+      preMarWin.current = []
+      preBlinkClosed.current = false
+      preMouthOpen.current = false
+
+      challenge.current = "MOUTH"
+      challengeSince.current = null
+      staticSince.current = null
+
+      tick()
+    } catch {
+      setMessageSafe("Lỗi: Không thể bật Camera")
+    }
   }
 
-  // --- 3. DRAW LOOP (60FPS) ---
-  const drawLoop = () => {
-    if (!isRunningRef.current || !videoRef.current || !canvasRef.current) return
+  const tick = async () => {
+    if (!running.current || !videoRef.current || !canvasRef.current) return
+    const now = Date.now()
+
+    if (now - lastProcess.current < 80) {
+      requestAnimationFrame(tick)
+      return
+    }
+    lastProcess.current = now
 
     const video = videoRef.current
     const canvas = canvasRef.current
     const ctx = canvas.getContext("2d", { willReadFrequently: true })
+    if (!ctx) return
 
-    if (ctx && video.readyState === 4) {
-      const dims = { width: video.videoWidth, height: video.videoHeight }
-      if (canvas.width !== dims.width) faceapi.matchDimensions(canvas, dims)
+    canvas.width = video.clientWidth
+    canvas.height = video.clientHeight
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
 
-      // Vẽ Video
-      ctx.drawImage(video, 0, 0, dims.width, dims.height)
+    const guide = {
+      x: canvas.width * 0.25,
+      y: canvas.height * 0.15,
+      w: canvas.width * 0.5,
+      h: canvas.height * 0.6,
+    }
+    ctx.strokeStyle = "rgba(255,255,255,0.35)"
+    ctx.lineWidth = 2
+    ctx.strokeRect(guide.x, guide.y, guide.w, guide.h)
 
-      // Vẽ Kết quả
-      if (detectionsRef.current.length > 0) {
-        try {
-          const resized = faceapi.resizeResults(detectionsRef.current, dims)
-          resized.forEach(det => {
-            const { x, y, width, height } = det.box
-            const score = det.score * 100
-            
-            // Logic màu sắc khung: Xanh (Tốt) -> Vàng (Cảnh báo) -> Đỏ (Xấu/Bị che)
-            let boxColor = "#22c55e" // Green
-            let statusLabel = "Xác thực"
-            
-            if (score < 50) {
-                boxColor = "#ef4444" // Red
-                statusLabel = "Bị che/Mờ"
-            } else if (score < 75) {
-                boxColor = "#eab308" // Yellow
-                statusLabel = "Cần chỉnh lại"
-            }
+    const det = await faceapi
+      .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }))
+      .withFaceLandmarks()
 
-            // Vẽ khung
-            ctx.strokeStyle = boxColor
-            ctx.lineWidth = 3
-            ctx.beginPath()
-            // Vẽ góc bo tròn giả lập
-            ctx.moveTo(x + 20, y)
-            ctx.lineTo(x + width - 20, y)
-            ctx.stroke()
-            ctx.strokeRect(x, y, width, height)
+    if (!det) {
+      if (!faceLostSince.current) faceLostSince.current = now
 
-            // Vẽ nền tag
-            ctx.fillStyle = boxColor
-            ctx.fillRect(x, y - 30, width, 30)
-            
-            // Vẽ chữ
-            ctx.fillStyle = "#000"
-            ctx.font = "bold 14px sans-serif"
-            ctx.fillText(`${statusLabel}: ${score.toFixed(0)}%`, x + 5, y - 10)
-          })
-        } catch (e) {}
+      if (phase === "LIVENESS") {
+        if (now - (faceLostSince.current || now) > 2000) {
+          end("FAKE", "Mất khuôn mặt quá lâu. Vui lòng thử lại.")
+          return
+        }
+        setMessageSafe("Mất khuôn mặt tạm thời, đưa mặt lại vào khung")
+        requestAnimationFrame(tick)
+        return
+      }
+
+      if (now - (faceLostSince.current || now) > 1000) {
+        setPhase("POSITION")
+        precheckDone.current = false
+        setMessageSafe("Không tìm thấy khuôn mặt")
+      }
+      requestAnimationFrame(tick)
+      return
+    }
+
+    faceLostSince.current = null
+    const { box } = faceapi.resizeResults(det, { width: canvas.width, height: canvas.height }).detection
+
+    const cx = box.x + box.width / 2
+    const cy = box.y + box.height / 2
+    const inside =
+      cx > guide.x + guide.w * 0.1 &&
+      cx < guide.x + guide.w * 0.9 &&
+      cy > guide.y + guide.h * 0.1 &&
+      cy < guide.y + guide.h * 0.9
+
+    ctx.strokeStyle = inside ? "#00ff00" : "#ff0000"
+    ctx.lineWidth = 3
+    ctx.strokeRect(box.x, box.y, box.width, box.height)
+
+    if (!inside) {
+      if (!outOfGuideSince.current) outOfGuideSince.current = now
+
+      if (phase === "CALIBRATING" || phase === "LIVENESS") {
+        if (now - (outOfGuideSince.current || now) > 1500) {
+          end("FAKE", "Khuôn mặt ra khỏi khung quá lâu. Vui lòng thử lại.")
+          return
+        }
+        setMessageSafe("Giữ khuôn mặt trong khung")
+        requestAnimationFrame(tick)
+        return
+      }
+
+      setMessageSafe("Đưa mặt vào giữa khung")
+      faceInsideSince.current = null
+      requestAnimationFrame(tick)
+      return
+    }
+    outOfGuideSince.current = null
+
+    if (!faceInsideSince.current) faceInsideSince.current = now
+    const stable = now - faceInsideSince.current > 500
+    if (phase === "POSITION" && stable && !positionSince.current) positionSince.current = now
+
+
+    // --- Anti-spoof (OpenCV) + smoothing ---
+    let spoofRaw = 0
+    if (stable && loadStatus.openCv) spoofRaw = analyzeSpoofingOpenCV(cvRef.current, ctx, box)
+
+    // FAST SPOOF: nếu spoofRaw rất cao (ảnh/màn hình rõ ràng) thì chặn cực nhanh
+    if (spoofRaw > 0.85) fastSpoofFrames.current += 1
+    else fastSpoofFrames.current = Math.max(0, fastSpoofFrames.current - 1)
+
+    // 2 frame liên tiếp (~160ms) là đủ để chặn
+    if (fastSpoofFrames.current >= 2) {
+      end("FAKE", "Phát hiện giả mạo (ảnh/màn hình) - FAST")
+      return
+    }
+
+    const spoofAlpha = 0.30
+    spoofEma.current = spoofAlpha * spoofRaw + (1 - spoofAlpha) * spoofEma.current
+    const spoof = clamp(spoofEma.current, 0, 1)
+    setSpoofScore(spoof)
+
+    const HARD_THR = 0.78
+    if (spoof > HARD_THR) spoofHighFrames.current += 1
+    else spoofHighFrames.current = Math.max(0, spoofHighFrames.current - 1)
+
+    // Chặn mượt: yêu cầu liên tiếp nhiều frame
+    if (spoofHighFrames.current >= 7) {
+      end("FAKE", "Phát hiện giả mạo: Nghi ngờ màn hình/ảnh")
+      return
+    }
+
+    // --- Feature extraction ---
+    const lEye = det.landmarks.getLeftEye()
+    const rEye = det.landmarks.getRightEye()
+    const mouth = det.landmarks.getMouth()
+    const nose = det.landmarks.getNose()
+
+    const noseTip = nose[3] || nose[Math.floor(nose.length / 2)]
+    const yaw = approxYaw(noseTip, lEye, rEye)
+
+    const e = (computeEAR(lEye) + computeEAR(rEye)) / 2
+    const m = computeMAR(mouth)
+
+    setEar(e)
+    setMar(m)
+    // --- Kiểm tra "khuôn mặt trong khung xanh" có cử động thật hay không ---
+    // Mục tiêu: nếu chỉ là ảnh tĩnh (dù điện thoại có rung/di chuyển nhẹ) thì landmark tương đối quanh tâm mặt gần như không đổi.
+    // Ta đo "chuyển động tương đối" = độ lệch trung bình của (landmark - center) giữa 2 frame, chuẩn hoá theo kích thước mặt.
+
+    const lm = det.landmarks.positions.map((p: any) => ({ x: p.x, y: p.y }))
+    const center = { x: cx, y: cy }
+
+    if (lastCenter.current && lastLandmarks.current && lastLandmarks.current.length === lm.length) {
+      const prevC = lastCenter.current
+      const prevL = lastLandmarks.current
+
+      let sum = 0
+      for (let i = 0; i < lm.length; i++) {
+        const dx = (lm[i].x - center.x) - (prevL[i].x - prevC.x)
+        const dy = (lm[i].y - center.y) - (prevL[i].y - prevC.y)
+        sum += Math.hypot(dx, dy)
+      }
+
+      // chuẩn hoá theo chiều rộng mặt để độc lập khoảng cách camera
+      const relMotion = (sum / lm.length) / Math.max(1, box.width)
+
+      const relAlpha = 0.25
+      relMotionEma.current = relAlpha * relMotion + (1 - relAlpha) * relMotionEma.current
+
+      // ngưỡng: càng nhỏ càng "đứng hình"
+      const STILL_ON = 0.0023
+      const STILL_OFF = 0.0032
+
+      
+      // Bổ sung: nếu EAR/MAR/yaw gần như không đổi trong thời gian dài => đứng hình
+      const earAmpWin = earHist.current.length > 6 ? Math.max(...earHist.current) - Math.min(...earHist.current) : 0
+      const marAmpWin = marHist.current.length > 6 ? Math.max(...marHist.current) - Math.min(...marHist.current) : 0
+      const yawSpanWin = yawHist.current.length > 6 ? Math.max(...yawHist.current) - Math.min(...yawHist.current) : 0
+      const bioStill = earAmpWin < 0.010 && marAmpWin < 0.020 && yawSpanWin < 0.050
+const isStill = bioStill || (relMotionEma.current < (stillFaceSince.current ? STILL_OFF : STILL_ON))
+
+      if (isStill) {
+        if (!stillFaceSince.current) stillFaceSince.current = now
+      } else {
+        stillFaceSince.current = null
+      }
+
+      // Cảnh báo và chặn: nếu giữ cùng 1 khuôn gần như bất động quá lâu thì coi là nghi ảnh tĩnh / replay
+      if (stable && stillFaceSince.current) {
+        const dt = now - stillFaceSince.current
+
+        // chỉ cảnh báo trong UI trước
+        if (dt > 1500 && dt <= 3500) {
+          // không đổi phase để tránh "nhảy", chỉ nhắc
+          setMessageSafe("Cảnh báo: Khuôn mặt trong khung không cử động (mắt/miệng). Vui lòng đổi khẩu hình.")
+        }
+
+        // chặn sớm nếu kéo dài (đặc biệt khi spoof đã cao)
+        if ((dt > 3500 && spoof > 0.35) || dt > 7000) {
+          end("FAKE", "Phát hiện giả mạo: Khuôn mặt trong khung đứng yên quá lâu")
+          return
+        }
       }
     }
-    
-    if (isRunningRef.current) requestAnimationFrame(drawLoop)
-  }
 
-  // --- 4. DETECT LOOP (Async) ---
-  const detectLoop = async () => {
-    if (!isRunningRef.current || !videoRef.current || !canvasRef.current) return
+    lastCenter.current = center
+    lastLandmarks.current = lm
 
-    const startTime = performance.now()
-    const video = videoRef.current
-    
-    if (video.readyState === 4) {
-      try {
-        // Nhận diện (TinyFaceDetector)
-        const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.3 })
-        const detections = await faceapi.detectAllFaces(video, options)
-        
-        detectionsRef.current = detections 
-        
-        // Phân tích môi trường
-        const canvas = canvasRef.current
-        const ctx = canvas.getContext("2d", { willReadFrequently: true })
-        if (ctx) {
-           const { brightness, contrast } = analyzeFrame(ctx, canvas.width, canvas.height)
-           const noise = getNoiseLevel()
-           
-           const currentFactors = {
-            brightness, contrast, noise,
-            temperature: 25 + (brightness > 50 ? (brightness-50)*0.1 : 0),
-            humidity: 60 - (contrast * 0.1)
-           }
-           setFactors(currentFactors)
-           
-           // Tính điểm chính xác
-           let score = 98
-           score -= Math.abs(currentFactors.brightness - 50) * 1.5 
-           if (currentFactors.contrast < 40) score -= (40 - currentFactors.contrast) * 1.5
-           if (currentFactors.noise > 80) score -= 5
-           
-           // Logic phát hiện vật cản (Dựa trên confidence thấp)
-           const maxConf = detections.length > 0 ? detections[0].score * 100 : 0
-           const isObstructed = maxConf > 0 && maxConf < 60
-           setObstructionWarn(isObstructed) // Cập nhật cảnh báo
-           
-           if (isObstructed) score -= 30 // Trừ điểm nặng nếu bị che
 
-           setFaceAccuracy(Math.max(0, Math.min(100, score)))
+    earHist.current.push(e)
+    if (earHist.current.length > 18) earHist.current.shift()
 
-           setMetrics({
-             faceCount: detections.length,
-             confidence: maxConf,
-             processingTime: performance.now() - startTime
-           })
-        }
-      } catch (e) { console.error(e) }
-    }
+    marHist.current.push(m)
+    if (marHist.current.length > 18) marHist.current.shift()
 
-    if (isRunningRef.current) requestAnimationFrame(detectLoop)
-  }
+    centerHist.current.push({ x: cx, y: cy })
+    if (centerHist.current.length > 12) centerHist.current.shift()
 
-  // --- 5. CONTROLLER ---
-  const toggleSystem = async () => {
-    if (isRunning) {
-      setIsRunning(false)
-      isRunningRef.current = false
-      streamRef.current?.getTracks().forEach(t => t.stop())
-      if (videoRef.current) videoRef.current.srcObject = null
-      audioContextRef.current?.close()
-      setStatusText("Hệ thống đã dừng")
+    yawHist.current.push(yaw)
+    if (yawHist.current.length > 12) yawHist.current.shift()
+
+    const earAmp =
+      earHist.current.length > 6 ? Math.max(...earHist.current) - Math.min(...earHist.current) : 0
+    const marAmp =
+      marHist.current.length > 6 ? Math.max(...marHist.current) - Math.min(...marHist.current) : 0
+
+    const faceMove =
+      centerHist.current.length > 5
+        ? Math.hypot(
+            centerHist.current.at(-1)!.x - centerHist.current[0].x,
+            centerHist.current.at(-1)!.y - centerHist.current[0].y
+          )
+        : 0
+
+    // --- Motion note (mượt) bằng EMA + hysteresis ---
+    // EMA trên amplitude để tránh nhảy dòng
+    const motionAlpha = 0.22
+    motionEyeEma.current = motionAlpha * earAmp + (1 - motionAlpha) * motionEyeEma.current
+    motionMouthEma.current = motionAlpha * marAmp + (1 - motionAlpha) * motionMouthEma.current
+
+    const EYE_ON = 0.022
+    const EYE_OFF = 0.015
+    const MOUTH_ON = 0.040
+    const MOUTH_OFF = 0.028
+
+    const eyeActive = motionEyeEma.current > (motionLabel.current.includes("mắt") ? EYE_OFF : EYE_ON)
+    const mouthActive = motionMouthEma.current > (motionLabel.current.includes("miệng") ? MOUTH_OFF : MOUTH_ON)
+
+    let nextLabel = ""
+    if (eyeActive) nextLabel = "mắt"
+    if (mouthActive) nextLabel = nextLabel ? "mắt + miệng" : "miệng"
+
+    if (nextLabel) {
+      motionLastActiveAt.current = now
+      motionLabel.current = nextLabel
+      setMoveNoteSafe(`Phát hiện chuyển động: ${nextLabel}`)
     } else {
-      if (!isSystemReady) return
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ 
-          video: { width: 640, height: 480 }, 
-          audio: true 
-        })
-        
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream
-          videoRef.current.onloadedmetadata = () => {
-            videoRef.current?.play()
-            setIsRunning(true)
-            isRunningRef.current = true
-            drawLoop()
-            detectLoop()
-          }
-        }
-
-        const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)()
-        const analyser = audioCtx.createAnalyser()
-        const source = audioCtx.createMediaStreamSource(stream)
-        source.connect(analyser)
-        
-        audioContextRef.current = audioCtx
-        analyserRef.current = analyser
-        dataArrayRef.current = new Uint8Array(analyser.frequencyBinCount)
-        streamRef.current = stream
-        
-        setStatusText("Hệ thống đang giám sát")
-      } catch (e) { alert("Không thể kết nối thiết bị ngoại vi") }
+      // Giữ note thêm 700ms sau lần active cuối để mượt
+      if (motionLastActiveAt.current && now - motionLastActiveAt.current > 700) {
+        motionLabel.current = ""
+        motionLastActiveAt.current = null
+        setMoveNoteSafe("")
+      }
     }
+
+    // --- POSITION phase: cho phép blink OR mouth-open-close ---
+    if (phase === "POSITION") {
+      if (!stable) {
+        setMessageSafe("Giữ yên khuôn mặt...")
+        requestAnimationFrame(tick)
+        return
+      }
+
+      preEarWin.current.push(e)
+      if (preEarWin.current.length > 12) preEarWin.current.shift()
+
+      preMarWin.current.push(m)
+      if (preMarWin.current.length > 12) preMarWin.current.shift()
+
+      const earBase = mean(preEarWin.current)
+      const marBase = mean(preMarWin.current)
+
+      // Mouth open-close (debounce: phải giữ mở/đóng vài frame để tránh noise)
+      const mouthOpenThr = Math.max(marBase * 1.28, marBase + 0.06)
+      const mouthCloseThr = Math.max(marBase * 1.12, marBase + 0.03)
+
+      if (m > mouthOpenThr) {
+        mouthOpenFrames.current += 1
+        mouthCloseFrames.current = 0
+      } else if (m < mouthCloseThr) {
+        mouthCloseFrames.current += 1
+        mouthOpenFrames.current = 0
+      } else {
+        // vùng trung tính
+        mouthOpenFrames.current = Math.max(0, mouthOpenFrames.current - 1)
+        mouthCloseFrames.current = Math.max(0, mouthCloseFrames.current - 1)
+      }
+
+      // yêu cầu: mở >=2 frame rồi đóng >=2 frame
+      if (!preMouthOpen.current && mouthOpenFrames.current >= 2) preMouthOpen.current = true
+      if (preMouthOpen.current && mouthCloseFrames.current >= 2) {
+        precheckDone.current = true
+        preMouthOpen.current = false
+        mouthOpenFrames.current = 0
+        mouthCloseFrames.current = 0
+      }
+// Nếu không có hành vi sống trong POSITION quá lâu => coi là ảnh tĩnh / replay
+      if (positionSince.current && now - positionSince.current > 6000) {
+        end("FAKE", "Không có chuyển động nghi ảnh tĩnh/màn hình")
+        return
+      }
+
+      if (!precheckDone.current) {
+        setMessageSafe("Mở miệng rồi đóng lại để bắt đầu")
+      } else {
+        setPhase("CALIBRATING")
+        setMessageSafe("Đang hiệu chuẩn...")
+        calStartedAt.current = null
+        calEar.current = []
+        calMar.current = []
+      }
+
+      requestAnimationFrame(tick)
+      return
+    }
+
+    // --- CALIBRATING phase ---
+    if (phase === "CALIBRATING") {
+      if (!calStartedAt.current) calStartedAt.current = now
+
+      calEar.current.push(e)
+      calMar.current.push(m)
+
+      const MIN_SAMPLES = 12
+      const MIN_TIME_MS = 900
+
+      if (calEar.current.length < MIN_SAMPLES && now - (calStartedAt.current || now) < MIN_TIME_MS) {
+        requestAnimationFrame(tick)
+        return
+      }
+
+      earMean.current = mean(calEar.current)
+      earStd.current = std(calEar.current)
+      marMean.current = mean(calMar.current)
+      marStd.current = std(calMar.current)
+
+      staticSince.current = null
+      blinkClosedFrames.current = 0
+      blinkDetectedAt.current = null
+      lastLiveActionAt.current = null
+
+      // Khóa thử thách: chỉ pick 1 lần / session để tránh "nhảy"
+      if (!challengeLocked.current) {
+        const c = pickChallenge()
+        challenge.current = c
+        challengeLocked.current = true
+        challengeSince.current = now
+      }
+
+      setPhase("LIVENESS")
+      setMessageSafe(challengeText(challenge.current))
+
+      requestAnimationFrame(tick)
+      return
+    }
+
+    // --- LIVENESS phase ---
+    // Robust blink detection (closed >= 2 frames, rồi mở lại)
+    const earThr = Math.max(0.1, earMean.current - 2.2 * earStd.current)
+    if (e < earThr) blinkClosedFrames.current += 1
+    else {
+      if (blinkClosedFrames.current >= 2) {
+        blinkDetectedAt.current = now
+        lastLiveActionAt.current = now
+      }
+      blinkClosedFrames.current = 0
+    }
+
+    // Mouth movement (ưu tiên khẩu hình)
+    const lipMove = marAmp > Math.max(0.05, 3 * marStd.current)
+    if (lipMove) lastLiveActionAt.current = now
+
+    // Head movement
+    const yawSpan = yawHist.current.length > 6 ? Math.max(...yawHist.current) - Math.min(...yawHist.current) : 0
+    const headTurn = yawSpan > 0.12 || Math.abs(yaw) > 0.18
+    if (headTurn) lastLiveActionAt.current = now
+
+    // Temporal replay/static suspicion (mượt, tránh false positive)
+    const hm =
+      centerHist.current.length > 5
+        ? Math.hypot(
+            centerHist.current.at(-1)!.x - centerHist.current[0].x,
+            centerHist.current.at(-1)!.y - centerHist.current[0].y
+          )
+        : 0
+
+    const earStdWin = std(earHist.current)
+    const marStdWin = std(marHist.current)
+    const tooStatic = hm < 1.2 && earStdWin < 0.0032 && marStdWin < 0.0042
+
+    if (tooStatic && spoof > 0.35) {
+      if (!staticSince.current) staticSince.current = now
+    } else {
+      staticSince.current = null
+    }
+
+    if (staticSince.current && now - staticSince.current > 1700) {
+      end("FAKE", "Nghi ngờ ảnh/video phát lại")
+      return
+    }
+
+    const c = challenge.current
+    const turnLeftOk = yaw < -0.18
+    const turnRightOk = yaw > 0.18
+    const smileOk = lipMove // đổi khẩu hình
+
+    const satisfied =
+      (c === "MOUTH" && !!blinkOk) ||
+      (c === "MOUTH" && !!smileOk) ||
+      (c === "TURN_LEFT" && turnLeftOk) ||
+      (c === "TURN_RIGHT" && turnRightOk)
+
+    // Cần có một chút motion để tránh đứng hình
+    const hasSomeMotion = hm > 1.8 || Math.abs(yaw) > 0.08 || earAmp > 0.02 || marAmp > 0.03
+
+    if (satisfied && hasSomeMotion) {
+      if (spoof > 0.50) setMessageSafe("Cảnh báo: Nghi ngờ màn hình/ảnh (ánh sáng/texture)")
+      else {
+        end("REAL", "Xác thực thành công (REAL)")
+        return
+      }
+    }
+
+    // Timeout challenge
+    if (!challengeSince.current) challengeSince.current = now
+    if (now - (challengeSince.current || now) > 7000) {
+      end("FAKE", "Hết giờ: Không hoàn thành thử thách")
+      return
+    }
+
+    requestAnimationFrame(tick)
   }
 
-  // --- GIAO DIỆN ---
   return (
-    <div className="min-h-screen bg-[#0f1115] text-gray-200 p-4 font-sans flex flex-col gap-4">
-      
-      {/* HEADER GỌN */}
-      <div className="flex justify-between items-center px-2">
-        <h1 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
-          <ShieldCheck className="text-blue-500" /> TÁC ĐỘNG MÔI TRƯỜNG & SINH TRẮC HỌC
-        </h1>
-      </div>
+    <div className="min-h-screen bg-black text-white flex items-center justify-center p-4">
+      <Script src="https://cdn.jsdelivr.net/npm/opencv.js@1.2.1/opencv.min.js" strategy="lazyOnload" />
 
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4">
-        
-        {/* CỘT TRÁI: CAMERA */}
-        <div className="lg:col-span-8 flex flex-col gap-4">
-          
-          <div className="bg-[#1a1d24] rounded-xl border border-[#2a2e36] p-1 flex-1 relative overflow-hidden shadow-2xl flex flex-col min-h-[480px]">
-            <div className="px-4 py-2 flex justify-between items-center border-b border-[#2a2e36] bg-[#1a1d24]">
-              <div className="flex items-center gap-2">
-                <Video size={16} className="text-blue-500" />
-                <span className="font-semibold text-sm text-gray-200">Camera</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className={`w-2 h-2 rounded-full ${isRunning ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`}></span>
-                <span className="text-xs text-gray-400 font-mono uppercase">{isRunning ? "ONLINE" : "OFFLINE"}</span>
-              </div>
+      <Card className="p-6 w-full max-w-2xl bg-zinc-900 border-zinc-800 space-y-4">
+        <div className="flex justify-between items-center">
+          <h1 className="text-xl font-bold">Hệ thống phát hiện chuyển động</h1>
+          <div className="text-xs space-y-1 text-right font-mono">
+            <div className={loadStatus.faceApi ? "text-green-400" : "text-yellow-500"}>
+              FaceAPI (Local): {loadStatus.faceApi ? "OK" : "Loading..."}
             </div>
-
-            <div className="relative flex-1 bg-black flex items-center justify-center overflow-hidden group">
-               <video ref={videoRef} muted playsInline className="absolute inset-0 w-full h-full object-cover opacity-0 pointer-events-none" />
-               <canvas ref={canvasRef} className="absolute inset-0 w-full h-full object-contain" />
-               
-               {/* Cảnh báo Vật cản */}
-               {isRunning && obstructionWarn && (
-                 <div className="absolute top-4 left-1/2 transform -translate-x-1/2 bg-red-500/90 text-white px-4 py-2 rounded shadow-lg flex items-center gap-2 animate-bounce z-30">
-                   <AlertTriangle size={20} />
-                   <span className="font-bold text-sm">CẢNH BÁO: KHUÔN MẶT BỊ CHE KHUẤT</span>
-                 </div>
-               )}
-
-               {!isRunning && (
-                 <div className="flex flex-col items-center gap-3 opacity-40 absolute z-10 pointer-events-none">
-                   <Settings size={48} className="text-gray-500" />
-                   <p className="text-gray-500 text-sm font-mono">{statusText}</p>
-                 </div>
-               )}
-
-               <div className="absolute bottom-4 left-4 flex gap-2 z-20">
-                 {!isRunning ? (
-                   <button 
-                     onClick={toggleSystem} disabled={!isSystemReady}
-                     className="flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-white px-5 py-2 rounded-md text-sm font-medium transition-all disabled:opacity-50 shadow-lg border border-blue-500/50"
-                   >
-                     {isSystemReady ? <Play size={16} fill="currentColor" /> : <Activity size={16} className="animate-spin"/>}
-                     {isSystemReady ? "Kích hoạt Hệ thống" : "Đang khởi tạo..."}
-                   </button>
-                 ) : (
-                   <button 
-                     onClick={toggleSystem}
-                     className="flex items-center gap-2 bg-red-600 hover:bg-red-500 text-white px-5 py-2 rounded-md text-sm font-medium transition-all shadow-lg border border-red-500/50"
-                   >
-                     <Square size={16} fill="currentColor" /> Ngắt kết nối
-                   </button>
-                 )}
-               </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-4 h-24">
-            <MetricCard label="Đối tượng phát hiện" value={metrics.faceCount} unit="" color="text-green-400" bg="bg-[#1a1d24]" />
-            <MetricCard label="Độ khớp lệnh" value={metrics.confidence.toFixed(1)} unit="%" color="text-blue-400" bg="bg-[#1a1d24]" />
-            <MetricCard label="Độ trễ xử lý" value={metrics.processingTime.toFixed(0)} unit="ms" color="text-purple-400" bg="bg-[#1a1d24]" />
-          </div>
-        </div>
-
-        {/* CỘT PHẢI: THÔNG SỐ */}
-        <div className="lg:col-span-4 flex flex-col gap-4">
-          
-          <div className="bg-[#1a1d24] rounded-xl border border-[#2a2e36] p-5 flex flex-col gap-5 shadow-lg">
-            <h3 className="text-sm font-bold text-gray-300 uppercase tracking-wide flex items-center gap-2 border-b border-[#2a2e36] pb-3">
-              <Activity size={16} className="text-yellow-500" /> Chỉ số Môi trường
-            </h3>
-            
-            <div className="space-y-6 pt-2">
-              <EnvBar label="Cường độ sáng" value={factors.brightness} color="bg-blue-500" icon={<Sun size={14}/>} />
-              <EnvBar label="Độ tương phản" value={factors.contrast} color="bg-cyan-500" icon={<Zap size={14}/>} />
-              <EnvBar label="Tạp âm (dB)" value={factors.noise} color="bg-orange-500" icon={<Mic size={14}/>} />
-              <EnvBar label="Nhiệt độ (Sim)" value={factors.temperature} color="bg-red-500" max={50} unit="°C" />
-              <EnvBar label="Độ ẩm (Sim)" value={factors.humidity} color="bg-indigo-500" unit="%" />
-            </div>
-
-            <div className="mt-2 p-3 bg-[#232730] rounded border border-[#2a2e36] flex items-center justify-between">
-               <span className="text-xs text-gray-400">Trạng thái:</span>
-               <span className={`text-xs font-bold ${
-                 obstructionWarn ? "text-red-500 animate-pulse" : 
-                 factors.brightness < 20 ? "text-yellow-500" : "text-green-500"
-               }`}>
-                 {obstructionWarn ? "CẢNH BÁO VẬT CẢN" : 
-                  factors.brightness < 20 ? "THIẾU SÁNG" : "ỔN ĐỊNH"}
-               </span>
-            </div>
-          </div>
-
-          <div className="bg-[#1a1d24] rounded-xl border border-[#2a2e36] p-5 flex-1 shadow-lg flex flex-col">
-            <h3 className="text-sm font-bold text-gray-300 uppercase tracking-wide mb-4 border-b border-[#2a2e36] pb-3 flex items-center gap-2">
-              <ScanFace size={16} className="text-purple-500"/> Hiệu suất Face ID
-            </h3>
-            
-            <div className="flex-1 flex flex-col items-center justify-center">
-               <div className="relative w-40 h-40">
-                  <svg className="w-full h-full transform -rotate-90">
-                    <circle cx="80" cy="80" r="70" stroke="#2a2e36" strokeWidth="12" fill="transparent" />
-                    <circle cx="80" cy="80" r="70" stroke={faceAccuracy > 80 ? "#22c55e" : faceAccuracy > 50 ? "#eab308" : "#ef4444"} strokeWidth="12" fill="transparent"
-                      strokeDasharray={440}
-                      strokeDashoffset={440 - (440 * faceAccuracy) / 100}
-                      className="transition-all duration-500 ease-out"
-                    />
-                  </svg>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center">
-                    <span className="text-4xl font-bold text-white">{faceAccuracy.toFixed(0)}%</span>
-                    <span className="text-xs text-gray-500 uppercase mt-1">Độ chính xác</span>
-                  </div>
-               </div>
-            </div>
-            
-            <div className="mt-4 space-y-2">
-               <div className="flex justify-between text-xs">
-                 <span className="text-gray-400">Khả năng định danh</span>
-                 <span className="text-white font-mono">{faceAccuracy.toFixed(1)}/100</span>
-               </div>
-               <div className="w-full bg-[#2a2e36] h-1.5 rounded-full overflow-hidden">
-                 <div className={`h-full transition-all duration-500 ${faceAccuracy > 80 ? "bg-green-500" : "bg-red-500"}`} style={{ width: `${faceAccuracy}%` }}></div>
-               </div>
+            <div className={loadStatus.openCv ? "text-green-400" : "text-yellow-500"}>
+              OpenCV (CDN): {loadStatus.openCv ? "OK" : "Loading..."}
             </div>
           </div>
         </div>
-      </div>
+
+        {loadStatus.error && (
+          <div className="bg-red-900/50 p-4 rounded border border-red-500 text-red-200 text-sm">
+            {loadStatus.error}
+          </div>
+        )}
+
+        <div className="relative rounded bg-black aspect-video border border-zinc-700 overflow-hidden">
+          <video ref={videoRef} className="absolute inset-0 w-full h-full object-cover scale-x-[-1]" playsInline muted />
+          <canvas ref={canvasRef} className="absolute inset-0 w-full h-full scale-x-[-1]" />
+
+          <div className="absolute top-2 left-2 bg-black/60 p-2 rounded text-xs font-mono">
+            <div>
+              EAR: {ear.toFixed(2)} | MAR: {mar.toFixed(2)}
+            </div>
+            <div className={spoofScore > 0.5 ? "text-red-500 font-bold" : "text-green-400"}>
+              Spoof Score: {(spoofScore * 100).toFixed(0)}%
+            </div>
+            {moveNote && <div className="mt-1 text-white/90 text-[11px]">{moveNote}</div>}
+          </div>
+        </div>
+
+        <div className="text-center font-bold text-lg min-h-[30px] text-blue-300">{message}</div>
+
+        <div className="flex justify-center gap-4">
+          {status !== "RUNNING" ? (
+            <Button
+              onClick={start}
+              disabled={!loadStatus.faceApi || !loadStatus.openCv}
+              className="w-full max-w-xs bg-blue-600 hover:bg-blue-700"
+            >
+              {!loadStatus.faceApi || !loadStatus.openCv ? "Đang tải tài nguyên..." : "Bắt đầu định danh"}
+            </Button>
+          ) : (
+            <Button variant="destructive" onClick={stop}>
+              Dừng lại
+            </Button>
+          )}
+        </div>
+      </Card>
     </div>
   )
 }
-
-// --- COMPONENTS ---
-const MetricCard = ({ label, value, unit, color, bg }: any) => (
-  <div className={`${bg} rounded-xl border border-[#2a2e36] p-4 flex flex-col justify-center items-center shadow-md`}>
-    <span className={`text-3xl font-bold ${color}`}>{value}<span className="text-sm text-gray-500 ml-1">{unit}</span></span>
-    <span className="text-xs text-gray-400 mt-1 uppercase tracking-wide">{label}</span>
-  </div>
-)
-
-
-const EnvBar = ({ label, value, color, icon, max = 100, unit="" }: any) => (
-  <div className="group">
-    <div className="flex justify-between text-xs mb-1.5 text-gray-400 group-hover:text-gray-200 transition-colors">
-      <span className="flex items-center gap-1.5">{icon} {label}</span>
-      <span className="font-mono">{value.toFixed(1)}{unit}</span>
-    </div>
-    <div className="h-1.5 w-full bg-[#2a2e36] rounded-full overflow-hidden">
-      <div 
-        className={`h-full ${color} transition-all duration-200 ease-out`} 
-        style={{ width: `${Math.min(100, (value / max) * 100)}%` }} 
-      />
-    </div>
-  </div>
-)

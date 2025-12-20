@@ -1,15 +1,11 @@
-[00:00:00.875] Server  LOG      ✓ Ready in 555ms
-[00:00:05.673] Server  LOG      ○ Compiling / ...
-[00:00:07.388] Server  ERROR   E:\FolderBaiTap\BMSinhTrắc\Nh-n-Di-n-Sinh-Tr-c\.next\dev\server\chunks\ssr\node_modules_@vladmandic_face-api_dist_face-api_esm_7d882e97.js: Invalid source map. Only conformant source maps can be used to find the original code. Cause: Error: sourceMapURL could not be parsed
-[00:00:07.391] Server  ERROR   E:\FolderBaiTap\BMSinhTrắc\Nh-n-Di-n-Sinh-Tr-c\.next\dev\server\chunks\ssr\[turbopack]_runtime.js: Invalid source map. Only conformant source maps can be used to find the original code. Cause: Error: sourceMapURL could not be parsed
-[00:00:07.393] Server  ERROR   E:\FolderBaiTap\BMSinhTrắc\Nh-n-Di-n-Sinh-Tr-c\.next\dev\server\chunks\ssr\[root-of-the-server]__ce6aa389._.js: Invalid source map. Only conformant source maps can be used to find the original code. Cause: Error: sourceMapURL could not be parsed
-[00:00:07.446] Server  ERROR   E:\FolderBaiTap\BMSinhTrắc\Nh-n-Di-n-Sinh-Tr-c\node_modules\next\dist\compiled\next-server\app-page-turbo.runtime.dev.js: Invalid source map. Only conformant source maps can be used to find the original code. Cause: Error: sourceMapURL could not be parsed
-[00:00:07.450] Server  ERROR    ⨯ TypeError: this.util.TextEncoder is not a constructor
-[00:00:07.707] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
-[00:00:27.288] Server  LOG      ✓ Compiled in 52ms
-[00:02:51.650] Server  LOG      ✓ Compiled in 96ms
-[00:03:20.941] Server  LOG      ✓ Compiled in 33ms
-[00:05:37.473] Server  LOG      ✓ Compiled in 89ms
-[00:06:41.908] Server  LOG      ✓ Compiled in 89ms
-[00:07:01.388] Server  LOG      ✓ Compiled in 23ms
-[00:07:54.751] Server  LOG      ✓ Compiled in 29ms
+[00:00:01.029] Server  LOG      ✓ Ready in 646ms
+[00:00:06.377] Server  LOG      ○ Compiling / ...
+[00:00:07.678] Server  ERROR   E:\FolderBaiTap\BMSinhTrắc\Nh-n-Di-n-Sinh-Tr-c\.next\dev\server\chunks\ssr\node_modules_@vladmandic_face-api_dist_face-api_esm_7d882e97.js: Invalid source map. Only conformant source maps can be used to find the original code. Cause: Error: sourceMapURL could not be parsed
+[00:00:07.680] Server  ERROR   E:\FolderBaiTap\BMSinhTrắc\Nh-n-Di-n-Sinh-Tr-c\.next\dev\server\chunks\ssr\[turbopack]_runtime.js: Invalid source map. Only conformant source maps can be used to find the original code. Cause: Error: sourceMapURL could not be parsed
+[00:00:07.682] Server  ERROR   E:\FolderBaiTap\BMSinhTrắc\Nh-n-Di-n-Sinh-Tr-c\.next\dev\server\chunks\ssr\_4fdbcb31._.js: Invalid source map. Only conformant source maps can be used to find the original code. Cause: Error: sourceMapURL could not be parsed
+[00:00:07.721] Server  ERROR   E:\FolderBaiTap\BMSinhTrắc\Nh-n-Di-n-Sinh-Tr-c\node_modules\next\dist\compiled\next-server\app-page-turbo.runtime.dev.js: Invalid source map. Only conformant source maps can be used to find the original code. Cause: Error: sourceMapURL could not be parsed
+[00:00:07.723] Server  ERROR    ⨯ TypeError: this.util.TextEncoder is not a constructor
+[00:00:07.942] Browser INFO    %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+[00:00:09.234] Browser LOG     %c[Vercel Web Analytics]%c Debug mode is enabled by default in development. No requests will be sent to the server. color: rgb(120, 120, 120) color: inherit
+[00:00:09.234] Browser LOG     %c[Vercel Web Analytics]%c Running queued event color: rgb(120, 120, 120) color: inherit pageview {"path":"/","route":"/"}
+[00:00:09.234] Browser LOG     %c[Vercel Web Analytics]%c [pageview] http://localhost:3000/ color: rgb(120, 120, 120) color: inherit {"dp":"/","o":"http://localhost:3000/","r":"","sdkn":"@vercel/analytics/next","sdkv":"1.6.1","sv":"0.1.3","ts":1766228573299}

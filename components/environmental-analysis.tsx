@@ -34,7 +34,6 @@ export function EnvironmentalAnalysis() {
     noise: 50,
   })
 
-  // Simulate environmental impact on accuracy for different biometric systems
   const calculateAccuracy = () => {
     const lightingScore = Math.max(0, 100 - Math.abs(factors.lighting - 400) / 4)
     const tempScore = Math.max(0, 100 - Math.abs(factors.temperature - 25) * 2)
@@ -52,7 +51,6 @@ export function EnvironmentalAnalysis() {
 
   const accuracy = calculateAccuracy()
 
-  // Data for impact analysis chart
   const impactData = [
     { condition: "Rất xấu", face: 60, fingerprint: 50, iris: 55 },
     { condition: "Xấu", face: 75, fingerprint: 65, iris: 70 },
