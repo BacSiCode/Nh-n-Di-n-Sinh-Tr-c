@@ -1,4 +1,4 @@
-"use client"
+﻿"use client"
 
 import { useEffect, useRef, useState } from "react"
 import Script from "next/script"
@@ -42,9 +42,9 @@ function pickChallenge() {
 }
 
 function challengeText(c: Challenge) {
-  if (c === "MOUTH") return "Thß╗¡ th├ích: ─Éß╗òi khß║⌐u h├¼nh miß╗çng (mß╗ƒ rß╗ôi ─æ├│ng)"
-  if (c === "TURN_LEFT") return "Thß╗¡ th├ích: Quay ─æß║ºu sang tr├íi"
-  return "Thß╗¡ th├ích: Quay ─æß║ºu sang phß║úi"
+  if (c === "MOUTH") return "Thß╗¡ th├ích: ─Éß╗òi khß║⌐u h├¼nh miệng (mß╗ƒ rß╗ôi ─æ├│ng)"
+  if (c === "TURN_LEFT") return "Thử thách: Quay đầu sang trái"
+  return "Thử thách: Quay đầu sang phải"
 }
 
 function computeEAR(eye: any[]) {
@@ -174,7 +174,7 @@ export default function LivenessApp() {
 
   const [status, setStatus] = useState<Status>("IDLE")
   const [phase, setPhase] = useState<Phase>("LOAD_CV")
-  const [message, setMessage] = useState("─Éang khß╗ƒi tß║ío...")
+  const [message, setMessage] = useState("Đang khởi tạo...")
 
   const [ear, setEar] = useState(0)
   const [mar, setMar] = useState(0)
@@ -260,7 +260,7 @@ export default function LivenessApp() {
       } catch {
         setLoadStatus((prev) => ({
           ...prev,
-          error: "Lß╗ûI: Kh├┤ng t├¼m thß║Ñy file trong public/models. H├úy kiß╗âm tra lß║íi t├¬n file.",
+          error: "LỖI: Không tìm thấy file trong public/models. Hãy kiểm tra lại tên file.",
         }))
       }
     }
@@ -270,7 +270,7 @@ export default function LivenessApp() {
   useEffect(() => {
     if (loadStatus.faceApi && loadStatus.openCv) {
       setPhase("POSITION")
-      setMessageSafe("Hß╗ç thß╗æng sß║╡n s├áng. Nhß║Ñn Bß║»t ─æß║ºu.")
+      setMessageSafe("Hệ thống sẵn sàng. Nhấn Bắt đầu.")
     }
   }, [loadStatus.faceApi, loadStatus.openCv])
 
@@ -278,7 +278,7 @@ export default function LivenessApp() {
     running.current = false
     setStatus("IDLE")
     setPhase("POSITION")
-    setMessageSafe("─É├ú dß╗½ng")
+    setMessageSafe("Đã dừng")
     setMoveNote("")
     const s = videoRef.current?.srcObject as MediaStream
     s?.getTracks().forEach((t) => t.stop())
@@ -308,7 +308,7 @@ export default function LivenessApp() {
       running.current = true
       setStatus("RUNNING")
       setPhase("POSITION")
-      setMessageSafe("─É╞░a khu├┤n mß║╖t v├áo khung")
+      setMessageSafe("Đưa khuôn mặt vào khung")
 
       setEar(0)
       setMar(0)
@@ -367,7 +367,7 @@ export default function LivenessApp() {
 
       tick()
     } catch {
-      setMessageSafe("Lß╗ùi: Kh├┤ng thß╗â bß║¡t Camera")
+      setMessageSafe("Lỗi: Không thể bật Camera")
     }
   }
 
@@ -409,10 +409,10 @@ export default function LivenessApp() {
 
       if (phase === "LIVENESS") {
         if (now - (faceLostSince.current || now) > 2000) {
-          end("FAKE", "Mß║Ñt khu├┤n mß║╖t qu├í l├óu. Vui l├▓ng thß╗¡ lß║íi.")
+          end("FAKE", "Mất khuôn mặt quá lâu. Vui lòng thử lại.")
           return
         }
-        setMessageSafe("Mß║Ñt khu├┤n mß║╖t tß║ím thß╗¥i, ─æ╞░a mß║╖t lß║íi v├áo khung")
+        setMessageSafe("Mất khuôn mặt tạm thời, đưa mặt lại vào khung")
         requestAnimationFrame(tick)
         return
       }
@@ -420,7 +420,7 @@ export default function LivenessApp() {
       if (now - (faceLostSince.current || now) > 1000) {
         setPhase("POSITION")
         precheckDone.current = false
-        setMessageSafe("Kh├┤ng t├¼m thß║Ñy khu├┤n mß║╖t")
+        setMessageSafe("Không tìm thấy khuôn mặt")
       }
       requestAnimationFrame(tick)
       return
@@ -446,15 +446,15 @@ export default function LivenessApp() {
 
       if (phase === "CALIBRATING" || phase === "LIVENESS") {
         if (now - (outOfGuideSince.current || now) > 1500) {
-          end("FAKE", "Khu├┤n mß║╖t ra khß╗Åi khung qu├í l├óu. Vui l├▓ng thß╗¡ lß║íi.")
+          end("FAKE", "Khuôn mặt ra khỏi khung quá lâu. Vui lòng thử lại.")
           return
         }
-        setMessageSafe("Giß╗» khu├┤n mß║╖t trong khung")
+        setMessageSafe("Giữ khuôn mặt trong khung")
         requestAnimationFrame(tick)
         return
       }
 
-      setMessageSafe("─É╞░a mß║╖t v├áo giß╗»a khung")
+      setMessageSafe("Đưa mặt vào giữa khung")
       faceInsideSince.current = null
       requestAnimationFrame(tick)
       return
@@ -476,7 +476,7 @@ export default function LivenessApp() {
 
     // 2 frame li├¬n tiß║┐p (~160ms) l├á ─æß╗º ─æß╗â chß║╖n
     if (fastSpoofFrames.current >= 2) {
-      end("FAKE", "Ph├ít hiß╗çn giß║ú mß║ío (ß║únh/m├án h├¼nh) - FAST")
+      end("FAKE", "Phát hiện giả mạo (ảnh/màn hình) - FAST")
       return
     }
 
@@ -491,7 +491,7 @@ export default function LivenessApp() {
 
     // Chß║╖n m╞░ß╗út: y├¬u cß║ºu li├¬n tiß║┐p nhiß╗üu frame
     if (spoofHighFrames.current >= 7) {
-      end("FAKE", "Ph├ít hiß╗çn giß║ú mß║ío: Nghi ngß╗¥ m├án h├¼nh/ß║únh")
+      end("FAKE", "Phát hiện giả mạo: Nghi ngờ màn hình/ảnh")
       return
     }
 
@@ -558,12 +558,12 @@ const isStill = bioStill || (relMotionEma.current < (stillFaceSince.current ? ST
         // chß╗ë cß║únh b├ío trong UI tr╞░ß╗¢c
         if (dt > 1500 && dt <= 3500) {
           // kh├┤ng ─æß╗òi phase ─æß╗â tr├ính "nhß║úy", chß╗ë nhß║»c
-          setMessageSafe("Cß║únh b├ío: Khu├┤n mß║╖t trong khung kh├┤ng cß╗¡ ─æß╗Öng (mß║»t/miß╗çng). Vui l├▓ng ─æß╗òi khß║⌐u h├¼nh.")
+          setMessageSafe("Cảnh báo: Khuôn mặt trong khung không cử động (mắt/miệng). Vui lòng đổi khẩu hình.")
         }
 
         // chß║╖n sß╗¢m nß║┐u k├⌐o d├ái (─æß║╖c biß╗çt khi spoof ─æ├ú cao)
         if ((dt > 3500 && spoof > 0.35) || dt > 7000) {
-          end("FAKE", "Ph├ít hiß╗çn giß║ú mß║ío: Khu├┤n mß║╖t trong khung ─æß╗⌐ng y├¬n qu├í l├óu")
+          end("FAKE", "Phát hiện giả mạo: Khuôn mặt trong khung đứng yên quá lâu")
           return
         }
       }
@@ -609,17 +609,17 @@ const isStill = bioStill || (relMotionEma.current < (stillFaceSince.current ? ST
     const MOUTH_ON = 0.040
     const MOUTH_OFF = 0.028
 
-    const eyeActive = motionEyeEma.current > (motionLabel.current.includes("mß║»t") ? EYE_OFF : EYE_ON)
-    const mouthActive = motionMouthEma.current > (motionLabel.current.includes("miß╗çng") ? MOUTH_OFF : MOUTH_ON)
+    const eyeActive = motionEyeEma.current > (motionLabel.current.includes("mắt") ? EYE_OFF : EYE_ON)
+    const mouthActive = motionMouthEma.current > (motionLabel.current.includes("miệng") ? MOUTH_OFF : MOUTH_ON)
 
     let nextLabel = ""
-    if (eyeActive) nextLabel = "mß║»t"
-    if (mouthActive) nextLabel = nextLabel ? "mß║»t + miß╗çng" : "miß╗çng"
+    if (eyeActive) nextLabel = "mắt"
+    if (mouthActive) nextLabel = nextLabel ? "mắt + miệng" : "miệng"
 
     if (nextLabel) {
       motionLastActiveAt.current = now
       motionLabel.current = nextLabel
-      setMoveNoteSafe(`Ph├ít hiß╗çn chuyß╗ân ─æß╗Öng: ${nextLabel}`)
+      setMoveNoteSafe(`Phát hiện chuyển động: ${nextLabel}`)
     } else {
       // Giß╗» note th├¬m 700ms sau lß║ºn active cuß╗æi ─æß╗â m╞░ß╗út
       if (motionLastActiveAt.current && now - motionLastActiveAt.current > 700) {
@@ -632,7 +632,7 @@ const isStill = bioStill || (relMotionEma.current < (stillFaceSince.current ? ST
     // --- POSITION phase: cho ph├⌐p blink OR mouth-open-close ---
     if (phase === "POSITION") {
       if (!stable) {
-        setMessageSafe("Giß╗» y├¬n khu├┤n mß║╖t...")
+        setMessageSafe("Giữ yên khuôn mặt...")
         requestAnimationFrame(tick)
         return
       }
@@ -672,15 +672,15 @@ const isStill = bioStill || (relMotionEma.current < (stillFaceSince.current ? ST
       }
 // Nß║┐u kh├┤ng c├│ h├ánh vi sß╗æng trong POSITION qu├í l├óu => coi l├á ß║únh t─⌐nh / replay
       if (positionSince.current && now - positionSince.current > 6000) {
-        end("FAKE", "Kh├┤ng c├│ chuyß╗ân ─æß╗Öng nghi ß║únh t─⌐nh/m├án h├¼nh")
+        end("FAKE", "Không có chuyển động nghi ảnh tĩnh/màn hình")
         return
       }
 
       if (!precheckDone.current) {
-        setMessageSafe("Mß╗ƒ miß╗çng rß╗ôi ─æ├│ng lß║íi ─æß╗â bß║»t ─æß║ºu")
+        setMessageSafe("Mở miệng rồi đóng lại để bắt đầu")
       } else {
         setPhase("CALIBRATING")
-        setMessageSafe("─Éang hiß╗çu chuß║⌐n...")
+        setMessageSafe("Đang hiệu chuẩn...")
         calStartedAt.current = null
         calEar.current = []
         calMar.current = []
@@ -771,7 +771,7 @@ const isStill = bioStill || (relMotionEma.current < (stillFaceSince.current ? ST
     }
 
     if (staticSince.current && now - staticSince.current > 1700) {
-      end("FAKE", "Nghi ngß╗¥ ß║únh/video ph├ít lß║íi")
+      end("FAKE", "Nghi ngờ ảnh/video phát lại")
       return
     }
 
@@ -791,9 +791,9 @@ const isStill = bioStill || (relMotionEma.current < (stillFaceSince.current ? ST
     const hasSomeMotion = hm > 1.8 || Math.abs(yaw) > 0.08 || earAmp > 0.02 || marAmp > 0.03
 
     if (satisfied && hasSomeMotion) {
-      if (spoof > 0.50) setMessageSafe("Cß║únh b├ío: Nghi ngß╗¥ m├án h├¼nh/ß║únh (├ính s├íng/texture)")
+      if (spoof > 0.50) setMessageSafe("Cảnh báo: Nghi ngờ màn hình/ảnh (ánh sáng/texture)")
       else {
-        end("REAL", "X├íc thß╗▒c th├ánh c├┤ng (REAL)")
+        end("REAL", "Xác thực thành công (REAL)")
         return
       }
     }
@@ -801,177 +801,70 @@ const isStill = bioStill || (relMotionEma.current < (stillFaceSince.current ? ST
     // Timeout challenge
     if (!challengeSince.current) challengeSince.current = now
     if (now - (challengeSince.current || now) > 7000) {
-      end("FAKE", "Hß║┐t giß╗¥: Kh├┤ng ho├án th├ánh thß╗¡ th├ích")
+      end("FAKE", "Hết giờ: Không hoàn thành thử thách")
       return
     }
 
     requestAnimationFrame(tick)
   }
 
-  const isReady = loadStatus.faceApi && loadStatus.openCv
-
-  const statusConfig = {
-    IDLE: { color: "text-slate-400", bg: "bg-slate-800/60", label: "Chờ" },
-    RUNNING: { color: "text-blue-400", bg: "bg-blue-950/60", label: "Đang chạy" },
-    REAL: { color: "text-emerald-400", bg: "bg-emerald-950/60", label: "Xác thực thành công" },
-    FAKE: { color: "text-red-400", bg: "bg-red-950/60", label: "Phát hiện giả mạo" },
-  }
-  const sc = statusConfig[status]
-
   return (
-    <div className="min-h-screen bg-[#09090b] text-white flex flex-col items-center justify-center p-4 gap-6"
-      style={{ backgroundImage: "radial-gradient(ellipse 80% 60% at 50% -10%, #1a1a3e 0%, transparent 70%)" }}>
+    <div className="min-h-screen bg-black text-white flex items-center justify-center p-4">
       <Script src="https://cdn.jsdelivr.net/npm/opencv.js@1.2.1/opencv.min.js" strategy="lazyOnload" />
 
-      {/* Header */}
-      <div className="text-center space-y-1">
-        <div className="flex items-center justify-center gap-2 mb-1">
-          <span className="text-2xl">🧬</span>
-          <h1 className="text-2xl font-bold tracking-tight bg-gradient-to-r from-blue-400 to-violet-400 bg-clip-text text-transparent">
-            Nhận diện sinh trắc học
-          </h1>
-        </div>
-        <p className="text-sm text-slate-400">Hệ thống xác thực khuôn mặt thời gian thực · Anti-spoofing · Liveness Detection</p>
-      </div>
-
-      {/* Main card */}
-      <div className="w-full max-w-2xl rounded-2xl border border-white/8 bg-white/4 backdrop-blur-sm shadow-2xl overflow-hidden"
-        style={{ boxShadow: "0 0 60px rgba(99,102,241,0.08)" }}>
-
-        {/* Status bar */}
-        <div className="flex items-center justify-between px-5 py-3 border-b border-white/6 bg-black/20">
-          <div className="flex items-center gap-3">
-            <span className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border ${
-              status === "REAL" ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400" :
-              status === "FAKE" ? "border-red-500/40 bg-red-500/10 text-red-400" :
-              status === "RUNNING" ? "border-blue-500/40 bg-blue-500/10 text-blue-400" :
-              "border-slate-600/40 bg-slate-700/30 text-slate-400"
-            }`}>
-              <span className={`w-1.5 h-1.5 rounded-full ${
-                status === "RUNNING" ? "bg-blue-400 animate-pulse" :
-                status === "REAL" ? "bg-emerald-400" :
-                status === "FAKE" ? "bg-red-400" : "bg-slate-500"
-              }`} />
-              {sc.label}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-3 text-[11px] font-mono">
-            <span className={`flex items-center gap-1 ${loadStatus.faceApi ? "text-emerald-400" : "text-amber-400"}`}>
-              <span className={`w-1.5 h-1.5 rounded-full ${loadStatus.faceApi ? "bg-emerald-400" : "bg-amber-400 animate-pulse"}`} />
-              FaceAPI
-            </span>
-            <span className={`flex items-center gap-1 ${loadStatus.openCv ? "text-emerald-400" : "text-amber-400"}`}>
-              <span className={`w-1.5 h-1.5 rounded-full ${loadStatus.openCv ? "bg-emerald-400" : "bg-amber-400 animate-pulse"}`} />
-              OpenCV
-            </span>
+      <Card className="p-6 w-full max-w-2xl bg-zinc-900 border-zinc-800 space-y-4">
+        <div className="flex justify-between items-center">
+          <h1 className="text-xl font-bold">Hệ thống phát hiện chuyển động</h1>
+          <div className="text-xs space-y-1 text-right font-mono">
+            <div className={loadStatus.faceApi ? "text-green-400" : "text-yellow-500"}>
+              FaceAPI (Local): {loadStatus.faceApi ? "OK" : "Loading..."}
+            </div>
+            <div className={loadStatus.openCv ? "text-green-400" : "text-yellow-500"}>
+              OpenCV (CDN): {loadStatus.openCv ? "OK" : "Loading..."}
+            </div>
           </div>
         </div>
 
-        {/* Error */}
         {loadStatus.error && (
-          <div className="mx-5 mt-4 p-3 rounded-xl border border-red-500/30 bg-red-500/8 text-red-300 text-sm">
-            ⚠️ {loadStatus.error}
+          <div className="bg-red-900/50 p-4 rounded border border-red-500 text-red-200 text-sm">
+            {loadStatus.error}
           </div>
         )}
 
-        {/* Video */}
-        <div className="relative aspect-video bg-black/60 mx-5 mt-4 rounded-xl overflow-hidden border border-white/6">
+        <div className="relative rounded bg-black aspect-video border border-zinc-700 overflow-hidden">
           <video ref={videoRef} className="absolute inset-0 w-full h-full object-cover scale-x-[-1]" playsInline muted />
           <canvas ref={canvasRef} className="absolute inset-0 w-full h-full scale-x-[-1]" />
 
-          {/* Overlay khi chưa chạy */}
-          {status === "IDLE" && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/50 gap-2">
-              <div className="text-4xl opacity-60">📷</div>
-              <p className="text-sm text-slate-400">Camera chưa bật</p>
+          <div className="absolute top-2 left-2 bg-black/60 p-2 rounded text-xs font-mono">
+            <div>
+              EAR: {ear.toFixed(2)} | MAR: {mar.toFixed(2)}
             </div>
-          )}
-
-          {/* Metrics overlay */}
-          {status === "RUNNING" && (
-            <div className="absolute top-2 left-2 bg-black/70 backdrop-blur-sm px-3 py-2 rounded-lg text-[11px] font-mono space-y-0.5 border border-white/8">
-              <div className="text-slate-300">EAR <span className="text-white font-semibold">{ear.toFixed(3)}</span> &nbsp; MAR <span className="text-white font-semibold">{mar.toFixed(3)}</span></div>
-              <div className={spoofScore > 0.5 ? "text-red-400 font-bold" : spoofScore > 0.3 ? "text-amber-400" : "text-emerald-400"}>
-                Spoof: {(spoofScore * 100).toFixed(0)}%
-                <span className="ml-1 opacity-60">
-                  {"█".repeat(Math.round(spoofScore * 8))}{"░".repeat(8 - Math.round(spoofScore * 8))}
-                </span>
-              </div>
-              {moveNote && <div className="text-blue-300">{moveNote}</div>}
+            <div className={spoofScore > 0.5 ? "text-red-500 font-bold" : "text-green-400"}>
+              Spoof Score: {(spoofScore * 100).toFixed(0)}%
             </div>
-          )}
-
-          {/* Kết quả REAL */}
-          {status === "REAL" && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center bg-emerald-950/70 backdrop-blur-sm gap-3">
-              <div className="text-6xl">✅</div>
-              <p className="text-lg font-bold text-emerald-300">Xác thực thành công!</p>
-              <p className="text-sm text-emerald-400/80">Đây là người thật</p>
-            </div>
-          )}
-
-          {/* Kết quả FAKE */}
-          {status === "FAKE" && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center bg-red-950/70 backdrop-blur-sm gap-3">
-              <div className="text-6xl">🚫</div>
-              <p className="text-lg font-bold text-red-300">Phát hiện giả mạo!</p>
-              <p className="text-sm text-red-400/80 text-center px-6">{message}</p>
-            </div>
-          )}
-        </div>
-
-        {/* Message */}
-        <div className="px-5 py-3">
-          <div className={`text-center text-sm font-medium min-h-[22px] transition-all ${
-            status === "FAKE" ? "text-red-400" :
-            status === "REAL" ? "text-emerald-400" :
-            "text-blue-300"
-          }`}>
-            {status !== "REAL" && status !== "FAKE" ? message : ""}
+            {moveNote && <div className="mt-1 text-white/90 text-[11px]">{moveNote}</div>}
           </div>
         </div>
 
-        {/* Actions */}
-        <div className="px-5 pb-5 flex gap-3">
-          {status !== "RUNNING" ? (
-            <button
-              onClick={start}
-              disabled={!isReady}
-              className="flex-1 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
-              style={{
-                background: isReady
-                  ? "linear-gradient(135deg, #3b82f6 0%, #6366f1 100%)"
-                  : "#374151",
-                boxShadow: isReady ? "0 0 20px rgba(99,102,241,0.3)" : "none",
-              }}
-            >
-              {!isReady ? "⏳ Đang tải tài nguyên AI..." : "▶ Bắt đầu xác thực"}
-            </button>
-          ) : (
-            <button
-              onClick={stop}
-              className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-red-600/80 hover:bg-red-600 transition-all border border-red-500/40"
-            >
-              ⏹ Dừng lại
-            </button>
-          )}
+        <div className="text-center font-bold text-lg min-h-[30px] text-blue-300">{message}</div>
 
-          {(status === "REAL" || status === "FAKE") && (
-            <button
+        <div className="flex justify-center gap-4">
+          {status !== "RUNNING" ? (
+            <Button
               onClick={start}
-              className="px-4 py-2.5 rounded-xl text-sm font-semibold bg-white/6 hover:bg-white/10 transition-all border border-white/10"
+              disabled={!loadStatus.faceApi || !loadStatus.openCv}
+              className="w-full max-w-xs bg-blue-600 hover:bg-blue-700"
             >
-              🔄 Thử lại
-            </button>
+              {!loadStatus.faceApi || !loadStatus.openCv ? "Đang tải tài nguyên..." : "Bắt đầu định danh"}
+            </Button>
+          ) : (
+            <Button variant="destructive" onClick={stop}>
+              Dừng lại
+            </Button>
           )}
         </div>
-      </div>
-
-      {/* Footer note */}
-      <p className="text-xs text-slate-600 text-center max-w-md">
-        Xử lý hoàn toàn trên thiết bị · Không upload ảnh · Không lưu dữ liệu
-      </p>
+      </Card>
     </div>
   )
 }
+
