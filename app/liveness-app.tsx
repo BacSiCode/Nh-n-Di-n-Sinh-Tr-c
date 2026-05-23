@@ -808,62 +808,170 @@ const isStill = bioStill || (relMotionEma.current < (stillFaceSince.current ? ST
     requestAnimationFrame(tick)
   }
 
+  const isReady = loadStatus.faceApi && loadStatus.openCv
+
+  const statusConfig = {
+    IDLE: { color: "text-slate-400", bg: "bg-slate-800/60", label: "Chờ" },
+    RUNNING: { color: "text-blue-400", bg: "bg-blue-950/60", label: "Đang chạy" },
+    REAL: { color: "text-emerald-400", bg: "bg-emerald-950/60", label: "Xác thực thành công" },
+    FAKE: { color: "text-red-400", bg: "bg-red-950/60", label: "Phát hiện giả mạo" },
+  }
+  const sc = statusConfig[status]
+
   return (
-    <div className="min-h-screen bg-black text-white flex items-center justify-center p-4">
+    <div className="min-h-screen bg-[#09090b] text-white flex flex-col items-center justify-center p-4 gap-6"
+      style={{ backgroundImage: "radial-gradient(ellipse 80% 60% at 50% -10%, #1a1a3e 0%, transparent 70%)" }}>
       <Script src="https://cdn.jsdelivr.net/npm/opencv.js@1.2.1/opencv.min.js" strategy="lazyOnload" />
 
-      <Card className="p-6 w-full max-w-2xl bg-zinc-900 border-zinc-800 space-y-4">
-        <div className="flex justify-between items-center">
-          <h1 className="text-xl font-bold">Hß╗ç thß╗æng ph├ít hiß╗çn chuyß╗ân ─æß╗Öng</h1>
-          <div className="text-xs space-y-1 text-right font-mono">
-            <div className={loadStatus.faceApi ? "text-green-400" : "text-yellow-500"}>
-              FaceAPI (Local): {loadStatus.faceApi ? "OK" : "Loading..."}
-            </div>
-            <div className={loadStatus.openCv ? "text-green-400" : "text-yellow-500"}>
-              OpenCV (CDN): {loadStatus.openCv ? "OK" : "Loading..."}
-            </div>
+      {/* Header */}
+      <div className="text-center space-y-1">
+        <div className="flex items-center justify-center gap-2 mb-1">
+          <span className="text-2xl">🧬</span>
+          <h1 className="text-2xl font-bold tracking-tight bg-gradient-to-r from-blue-400 to-violet-400 bg-clip-text text-transparent">
+            Nhận diện sinh trắc học
+          </h1>
+        </div>
+        <p className="text-sm text-slate-400">Hệ thống xác thực khuôn mặt thời gian thực · Anti-spoofing · Liveness Detection</p>
+      </div>
+
+      {/* Main card */}
+      <div className="w-full max-w-2xl rounded-2xl border border-white/8 bg-white/4 backdrop-blur-sm shadow-2xl overflow-hidden"
+        style={{ boxShadow: "0 0 60px rgba(99,102,241,0.08)" }}>
+
+        {/* Status bar */}
+        <div className="flex items-center justify-between px-5 py-3 border-b border-white/6 bg-black/20">
+          <div className="flex items-center gap-3">
+            <span className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border ${
+              status === "REAL" ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400" :
+              status === "FAKE" ? "border-red-500/40 bg-red-500/10 text-red-400" :
+              status === "RUNNING" ? "border-blue-500/40 bg-blue-500/10 text-blue-400" :
+              "border-slate-600/40 bg-slate-700/30 text-slate-400"
+            }`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${
+                status === "RUNNING" ? "bg-blue-400 animate-pulse" :
+                status === "REAL" ? "bg-emerald-400" :
+                status === "FAKE" ? "bg-red-400" : "bg-slate-500"
+              }`} />
+              {sc.label}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3 text-[11px] font-mono">
+            <span className={`flex items-center gap-1 ${loadStatus.faceApi ? "text-emerald-400" : "text-amber-400"}`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${loadStatus.faceApi ? "bg-emerald-400" : "bg-amber-400 animate-pulse"}`} />
+              FaceAPI
+            </span>
+            <span className={`flex items-center gap-1 ${loadStatus.openCv ? "text-emerald-400" : "text-amber-400"}`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${loadStatus.openCv ? "bg-emerald-400" : "bg-amber-400 animate-pulse"}`} />
+              OpenCV
+            </span>
           </div>
         </div>
 
+        {/* Error */}
         {loadStatus.error && (
-          <div className="bg-red-900/50 p-4 rounded border border-red-500 text-red-200 text-sm">
-            {loadStatus.error}
+          <div className="mx-5 mt-4 p-3 rounded-xl border border-red-500/30 bg-red-500/8 text-red-300 text-sm">
+            ⚠️ {loadStatus.error}
           </div>
         )}
 
-        <div className="relative rounded bg-black aspect-video border border-zinc-700 overflow-hidden">
+        {/* Video */}
+        <div className="relative aspect-video bg-black/60 mx-5 mt-4 rounded-xl overflow-hidden border border-white/6">
           <video ref={videoRef} className="absolute inset-0 w-full h-full object-cover scale-x-[-1]" playsInline muted />
           <canvas ref={canvasRef} className="absolute inset-0 w-full h-full scale-x-[-1]" />
 
-          <div className="absolute top-2 left-2 bg-black/60 p-2 rounded text-xs font-mono">
-            <div>
-              EAR: {ear.toFixed(2)} | MAR: {mar.toFixed(2)}
+          {/* Overlay khi chưa chạy */}
+          {status === "IDLE" && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/50 gap-2">
+              <div className="text-4xl opacity-60">📷</div>
+              <p className="text-sm text-slate-400">Camera chưa bật</p>
             </div>
-            <div className={spoofScore > 0.5 ? "text-red-500 font-bold" : "text-green-400"}>
-              Spoof Score: {(spoofScore * 100).toFixed(0)}%
+          )}
+
+          {/* Metrics overlay */}
+          {status === "RUNNING" && (
+            <div className="absolute top-2 left-2 bg-black/70 backdrop-blur-sm px-3 py-2 rounded-lg text-[11px] font-mono space-y-0.5 border border-white/8">
+              <div className="text-slate-300">EAR <span className="text-white font-semibold">{ear.toFixed(3)}</span> &nbsp; MAR <span className="text-white font-semibold">{mar.toFixed(3)}</span></div>
+              <div className={spoofScore > 0.5 ? "text-red-400 font-bold" : spoofScore > 0.3 ? "text-amber-400" : "text-emerald-400"}>
+                Spoof: {(spoofScore * 100).toFixed(0)}%
+                <span className="ml-1 opacity-60">
+                  {"█".repeat(Math.round(spoofScore * 8))}{"░".repeat(8 - Math.round(spoofScore * 8))}
+                </span>
+              </div>
+              {moveNote && <div className="text-blue-300">{moveNote}</div>}
             </div>
-            {moveNote && <div className="mt-1 text-white/90 text-[11px]">{moveNote}</div>}
+          )}
+
+          {/* Kết quả REAL */}
+          {status === "REAL" && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-emerald-950/70 backdrop-blur-sm gap-3">
+              <div className="text-6xl">✅</div>
+              <p className="text-lg font-bold text-emerald-300">Xác thực thành công!</p>
+              <p className="text-sm text-emerald-400/80">Đây là người thật</p>
+            </div>
+          )}
+
+          {/* Kết quả FAKE */}
+          {status === "FAKE" && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-red-950/70 backdrop-blur-sm gap-3">
+              <div className="text-6xl">🚫</div>
+              <p className="text-lg font-bold text-red-300">Phát hiện giả mạo!</p>
+              <p className="text-sm text-red-400/80 text-center px-6">{message}</p>
+            </div>
+          )}
+        </div>
+
+        {/* Message */}
+        <div className="px-5 py-3">
+          <div className={`text-center text-sm font-medium min-h-[22px] transition-all ${
+            status === "FAKE" ? "text-red-400" :
+            status === "REAL" ? "text-emerald-400" :
+            "text-blue-300"
+          }`}>
+            {status !== "REAL" && status !== "FAKE" ? message : ""}
           </div>
         </div>
 
-        <div className="text-center font-bold text-lg min-h-[30px] text-blue-300">{message}</div>
-
-        <div className="flex justify-center gap-4">
+        {/* Actions */}
+        <div className="px-5 pb-5 flex gap-3">
           {status !== "RUNNING" ? (
-            <Button
+            <button
               onClick={start}
-              disabled={!loadStatus.faceApi || !loadStatus.openCv}
-              className="w-full max-w-xs bg-blue-600 hover:bg-blue-700"
+              disabled={!isReady}
+              className="flex-1 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
+              style={{
+                background: isReady
+                  ? "linear-gradient(135deg, #3b82f6 0%, #6366f1 100%)"
+                  : "#374151",
+                boxShadow: isReady ? "0 0 20px rgba(99,102,241,0.3)" : "none",
+              }}
             >
-              {!loadStatus.faceApi || !loadStatus.openCv ? "─Éang tß║úi t├ái nguy├¬n..." : "Bß║»t ─æß║ºu ─æß╗ïnh danh"}
-            </Button>
+              {!isReady ? "⏳ Đang tải tài nguyên AI..." : "▶ Bắt đầu xác thực"}
+            </button>
           ) : (
-            <Button variant="destructive" onClick={stop}>
-              Dß╗½ng lß║íi
-            </Button>
+            <button
+              onClick={stop}
+              className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-red-600/80 hover:bg-red-600 transition-all border border-red-500/40"
+            >
+              ⏹ Dừng lại
+            </button>
+          )}
+
+          {(status === "REAL" || status === "FAKE") && (
+            <button
+              onClick={start}
+              className="px-4 py-2.5 rounded-xl text-sm font-semibold bg-white/6 hover:bg-white/10 transition-all border border-white/10"
+            >
+              🔄 Thử lại
+            </button>
           )}
         </div>
-      </Card>
+      </div>
+
+      {/* Footer note */}
+      <p className="text-xs text-slate-600 text-center max-w-md">
+        Xử lý hoàn toàn trên thiết bị · Không upload ảnh · Không lưu dữ liệu
+      </p>
     </div>
   )
 }
